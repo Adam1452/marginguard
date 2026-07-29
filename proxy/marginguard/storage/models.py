@@ -23,6 +23,34 @@ class RequestStatus(str, enum.Enum):
     ERROR = "ERROR"
 
 
+class BudgetScope(str, enum.Enum):
+    CUSTOMER = "CUSTOMER"
+    FEATURE = "FEATURE"
+    GLOBAL = "GLOBAL"
+
+
+class BudgetPeriod(str, enum.Enum):
+    DAILY = "DAILY"
+    MONTHLY = "MONTHLY"
+
+
+class BudgetPolicy70(str, enum.Enum):
+    NONE = "NONE"
+    CHEAPER_MODEL = "CHEAPER_MODEL"
+    ALERT_ONLY = "ALERT_ONLY"
+
+
+class BudgetPolicy90(str, enum.Enum):
+    NONE = "NONE"
+    ALERT_ONLY = "ALERT_ONLY"
+    REDUCE_OUTPUT = "REDUCE_OUTPUT"
+
+
+class BudgetPolicy100(str, enum.Enum):
+    BLOCK = "BLOCK"
+    ALLOW_WITH_ALERT = "ALLOW_WITH_ALERT"
+
+
 class ProxiedRequest(Base):
     """One row per proxied API call. Matches §3.1 of marginguard-plan.md."""
 
@@ -42,3 +70,22 @@ class ProxiedRequest(Base):
     status: Mapped[RequestStatus] = mapped_column(Enum(RequestStatus))
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Budget(Base):
+    """Founder-configured spend limit, mirrored from budgets.yaml. Matches §3.1."""
+
+    __tablename__ = "budgets"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    scope: Mapped[BudgetScope] = mapped_column(Enum(BudgetScope))
+    scope_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    period: Mapped[BudgetPeriod] = mapped_column(Enum(BudgetPeriod))
+    max_cost_usd: Mapped[Decimal] = mapped_column(Numeric(24, 12))
+    policy_70: Mapped[BudgetPolicy70] = mapped_column(Enum(BudgetPolicy70), default=BudgetPolicy70.NONE)
+    policy_90: Mapped[BudgetPolicy90] = mapped_column(Enum(BudgetPolicy90), default=BudgetPolicy90.NONE)
+    policy_100: Mapped[BudgetPolicy100] = mapped_column(
+        Enum(BudgetPolicy100), default=BudgetPolicy100.ALLOW_WITH_ALERT
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

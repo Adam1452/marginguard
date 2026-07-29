@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     marginguard_telemetry_enabled: bool = False
     marginguard_hosted_api_key: str = ""
     database_url: str = "sqlite:///./marginguard.db"
+    marginguard_budgets_file: str = "budgets.yaml"
 
 
 settings = Settings()

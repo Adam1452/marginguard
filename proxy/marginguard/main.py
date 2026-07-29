@@ -10,6 +10,11 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.datastructures import Headers
 
 from marginguard.config import settings
+from marginguard.core.budget_enforcer import (
+    REDUCED_MAX_TOKENS,
+    BudgetEnforcer,
+    budget_exceeded_error_body,
+)
 from marginguard.core.cost_calculator import calculate_cost
 from marginguard.storage.db import SessionLocal, init_db
 from marginguard.storage.models import ProxiedRequest, Provider, RequestStatus
@@ -21,6 +26,7 @@ logger = logging.getLogger(__name__)
 async def _lifespan(app: FastAPI):
     init_db()
     app.state.http_client = httpx.AsyncClient()
+    app.state.budget_enforcer = BudgetEnforcer(settings.marginguard_budgets_file)
     yield
     await app.state.http_client.aclose()
 
@@ -51,13 +57,17 @@ def _extract_metadata(headers: Headers) -> dict[str, str | None]:
     }
 
 
+def _status_for(status_code: int) -> RequestStatus:
+    return RequestStatus.OK if 200 <= status_code < 300 else RequestStatus.ERROR
+
+
 def _persist_request(
     *,
     model: str,
     metadata: dict[str, str | None],
     usage: dict | None,
     latency_ms: int,
-    status_code: int,
+    status: RequestStatus,
     error_detail: str | None,
 ) -> None:
     # Never let a logging failure take down the proxied request: this runs
@@ -66,7 +76,6 @@ def _persist_request(
         input_tokens = (usage or {}).get("prompt_tokens") or 0
         output_tokens = (usage or {}).get("completion_tokens") or 0
         cost_usd = calculate_cost(model, input_tokens, output_tokens)
-        status = RequestStatus.OK if 200 <= status_code < 300 else RequestStatus.ERROR
 
         with SessionLocal() as session:
             session.add(
@@ -123,7 +132,7 @@ async def _stream_and_log(upstream_response: httpx.Response, model: str, metadat
             metadata=metadata,
             usage=usage,
             latency_ms=latency_ms,
-            status_code=status_code,
+            status=_status_for(status_code),
             error_detail=error_detail,
         )
 
@@ -142,17 +151,57 @@ async def chat_completions(request: Request):
     model = parsed_body.get("model", "unknown")
     is_streaming = bool(parsed_body.get("stream"))
 
-    forward_body = raw_body
+    start = time.perf_counter()
+    budget_enforcer: BudgetEnforcer = request.app.state.budget_enforcer
+    decision = budget_enforcer.check(customer_id=metadata["customer_id"], feature=metadata["feature"])
+
+    if decision.alert:
+        logger.warning(
+            "Budget alert: threshold=%s%% action=%s customer_id=%s feature=%s spend=$%s",
+            decision.threshold,
+            decision.action,
+            metadata["customer_id"],
+            metadata["feature"],
+            decision.current_spend,
+        )
+
+    if decision.action == "BLOCK":
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        _persist_request(
+            model=model,
+            metadata=metadata,
+            usage=None,
+            latency_ms=latency_ms,
+            status=RequestStatus.BLOCKED_BUDGET,
+            error_detail=(
+                f"Blocked by budget policy at {decision.threshold}% threshold "
+                f"({decision.rule.scope.value if decision.rule else '?'} scope)."
+            ),
+        )
+        return Response(
+            content=json.dumps(budget_exceeded_error_body(decision)),
+            status_code=429,
+            media_type="application/json",
+        )
+
+    body_modified = False
+    if decision.action == "REDUCE_OUTPUT":
+        current_max = parsed_body.get("max_tokens")
+        if current_max is None or current_max > REDUCED_MAX_TOKENS:
+            parsed_body["max_tokens"] = REDUCED_MAX_TOKENS
+            body_modified = True
+
     if is_streaming and not parsed_body.get("stream_options", {}).get("include_usage"):
         # This is the only way to get real usage numbers out of a streaming
         # response — the client still sees its normal stream of chunks, plus
         # one extra standard usage chunk before [DONE], which any OpenAI SDK
         # already knows how to ignore if it doesn't look for it.
         parsed_body["stream_options"] = {**parsed_body.get("stream_options", {}), "include_usage": True}
-        forward_body = json.dumps(parsed_body).encode()
+        body_modified = True
+
+    forward_body = json.dumps(parsed_body).encode() if body_modified else raw_body
 
     http_client: httpx.AsyncClient = request.app.state.http_client
-    start = time.perf_counter()
     upstream_request = http_client.build_request(
         "POST",
         f"{settings.openai_api_base}/v1/chat/completions",
@@ -187,7 +236,7 @@ async def chat_completions(request: Request):
         metadata=metadata,
         usage=usage,
         latency_ms=latency_ms,
-        status_code=upstream_response.status_code,
+        status=_status_for(upstream_response.status_code),
         error_detail=error_detail,
     )
 

@@ -1,0 +1,39 @@
+# MarginGuard budget configuration.
+#
+# Copy this file to `budgets.yaml` (same directory, or wherever
+# MARGINGUARD_BUDGETS_FILE points) and edit it — it's re-read automatically
+# whenever it changes, no restart needed.
+#
+# For each incoming request, MarginGuard looks for the most specific
+# matching rule (CUSTOMER > FEATURE > GLOBAL) and checks accumulated spend
+# for the current period against max_cost_usd:
+#   >= 70%  -> policy_70
+#   >= 90%  -> policy_90
+#   >= 100% -> policy_100
+#
+# policy_70:  NONE | ALERT_ONLY | CHEAPER_MODEL (not yet implemented — falls back to an alert)
+# policy_90:  NONE | ALERT_ONLY | REDUCE_OUTPUT (caps max_tokens on forwarded requests)
+# policy_100: BLOCK (reject with an OpenAI-compatible error, nothing is forwarded)
+#           | ALLOW_WITH_ALERT (forward the request anyway, just alert)
+
+budgets:
+  - scope: customer
+    scope_id: cust_alpha
+    period: monthly
+    max_cost_usd: 50.00
+    policy_70: ALERT_ONLY
+    policy_90: REDUCE_OUTPUT
+    policy_100: BLOCK
+
+  - scope: feature
+    scope_id: document_summary
+    period: daily
+    max_cost_usd: 5.00
+    policy_70: NONE
+    policy_90: ALERT_ONLY
+    policy_100: ALLOW_WITH_ALERT
+
+  - scope: global
+    period: monthly
+    max_cost_usd: 500.00
+    policy_100: BLOCK
