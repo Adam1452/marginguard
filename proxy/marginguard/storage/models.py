@@ -51,6 +51,11 @@ class BudgetPolicy100(str, enum.Enum):
     ALLOW_WITH_ALERT = "ALLOW_WITH_ALERT"
 
 
+class LoopActionTaken(str, enum.Enum):
+    STOPPED = "STOPPED"
+    ALERTED_ONLY = "ALERTED_ONLY"
+
+
 class ProxiedRequest(Base):
     """One row per proxied API call. Matches §3.1 of marginguard-plan.md."""
 
@@ -89,3 +94,19 @@ class Budget(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LoopDetection(Base):
+    """One row per detected agent loop. Matches §3.1."""
+
+    __tablename__ = "loop_detections"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    customer_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    feature: Mapped[str] = mapped_column(String)
+    tool_name: Mapped[str] = mapped_column(String)
+    repeat_count: Mapped[int] = mapped_column(Integer)
+    window_seconds: Mapped[int] = mapped_column(Integer)
+    cost_before_stop: Mapped[Decimal] = mapped_column(Numeric(24, 12))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    action_taken: Mapped[LoopActionTaken] = mapped_column(Enum(LoopActionTaken))

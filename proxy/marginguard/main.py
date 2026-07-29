@@ -16,8 +16,20 @@ from marginguard.core.budget_enforcer import (
     budget_exceeded_error_body,
 )
 from marginguard.core.cost_calculator import calculate_cost
+from marginguard.core.duplicate_detector import (
+    DuplicateDetector,
+    duplicate_blocked_error_body,
+    hash_request_body,
+)
+from marginguard.core.loop_detector import (
+    LoopDetector,
+    ToolCallRecord,
+    hash_arguments,
+    log_loop_detection,
+    loop_blocked_error_body,
+)
 from marginguard.storage.db import SessionLocal, init_db
-from marginguard.storage.models import ProxiedRequest, Provider, RequestStatus
+from marginguard.storage.models import LoopActionTaken, ProxiedRequest, Provider, RequestStatus
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +39,11 @@ async def _lifespan(app: FastAPI):
     init_db()
     app.state.http_client = httpx.AsyncClient()
     app.state.budget_enforcer = BudgetEnforcer(settings.marginguard_budgets_file)
+    app.state.loop_detector = LoopDetector(
+        threshold=settings.marginguard_loop_threshold,
+        window_seconds=settings.marginguard_loop_window_seconds,
+    )
+    app.state.duplicate_detector = DuplicateDetector(window_seconds=settings.marginguard_duplicate_window_seconds)
     yield
     await app.state.http_client.aclose()
 
@@ -69,6 +86,7 @@ def _persist_request(
     latency_ms: int,
     status: RequestStatus,
     error_detail: str | None,
+    tool_calls: list[ToolCallRecord] | None = None,
 ) -> None:
     # Never let a logging failure take down the proxied request: this runs
     # after the response has already been sent (or is being sent) to the caller.
@@ -76,6 +94,9 @@ def _persist_request(
         input_tokens = (usage or {}).get("prompt_tokens") or 0
         output_tokens = (usage or {}).get("completion_tokens") or 0
         cost_usd = calculate_cost(model, input_tokens, output_tokens)
+        tool_calls_json = (
+            [{"name": t.name, "args_hash": t.args_hash} for t in tool_calls] if tool_calls else None
+        )
 
         with SessionLocal() as session:
             session.add(
@@ -89,6 +110,7 @@ def _persist_request(
                     output_tokens=output_tokens,
                     cost_usd=cost_usd,
                     latency_ms=latency_ms,
+                    tool_calls=tool_calls_json,
                     status=status,
                     error_detail=error_detail,
                     occurred_at=datetime.now(timezone.utc),
@@ -115,7 +137,63 @@ def _parse_usage_from_sse_buffer(buffer: bytes) -> dict | None:
     return None
 
 
-async def _stream_and_log(upstream_response: httpx.Response, model: str, metadata: dict, start: float):
+def _extract_tool_calls(parsed_response: dict) -> list[ToolCallRecord]:
+    choices = parsed_response.get("choices") or []
+    if not choices:
+        return []
+    message = choices[0].get("message") or {}
+    records = []
+    for tool_call in message.get("tool_calls") or []:
+        function = tool_call.get("function") or {}
+        name = function.get("name")
+        if not name:
+            continue
+        records.append(ToolCallRecord(name=name, args_hash=hash_arguments(function.get("arguments"))))
+    return records
+
+
+def _parse_tool_calls_from_sse_buffer(buffer: bytes) -> list[ToolCallRecord]:
+    # Streaming tool calls arrive as fragments keyed by index: the name
+    # typically appears once (on the first fragment for that index) and
+    # `arguments` accumulates piece by piece across subsequent chunks.
+    accumulated: dict[int, dict] = {}
+    for line in buffer.split(b"\n\n"):
+        if not line.startswith(b"data:"):
+            continue
+        data = line[len(b"data:"):].strip()
+        if data == b"[DONE]":
+            continue
+        try:
+            event = json.loads(data)
+        except ValueError:
+            continue
+        choices = event.get("choices") or []
+        if not choices:
+            continue
+        delta = choices[0].get("delta") or {}
+        for tool_call in delta.get("tool_calls") or []:
+            index = tool_call.get("index", 0)
+            entry = accumulated.setdefault(index, {"name": None, "arguments": ""})
+            function = tool_call.get("function") or {}
+            if function.get("name"):
+                entry["name"] = function["name"]
+            if function.get("arguments"):
+                entry["arguments"] += function["arguments"]
+
+    return [
+        ToolCallRecord(name=entry["name"], args_hash=hash_arguments(entry["arguments"]))
+        for entry in accumulated.values()
+        if entry["name"]
+    ]
+
+
+async def _stream_and_log(
+    upstream_response: httpx.Response,
+    model: str,
+    metadata: dict,
+    start: float,
+    loop_detector: LoopDetector,
+):
     buffer = b""
     try:
         async for chunk in upstream_response.aiter_raw():
@@ -126,6 +204,9 @@ async def _stream_and_log(upstream_response: httpx.Response, model: str, metadat
         latency_ms = int((time.perf_counter() - start) * 1000)
         status_code = upstream_response.status_code
         usage = _parse_usage_from_sse_buffer(buffer)
+        tool_calls = _parse_tool_calls_from_sse_buffer(buffer) if 200 <= status_code < 300 else []
+        if metadata["customer_id"] and tool_calls:
+            loop_detector.record(customer_id=metadata["customer_id"], feature=metadata["feature"], tool_calls=tool_calls)
         error_detail = None if 200 <= status_code < 300 else buffer.decode(errors="replace")[:2000]
         _persist_request(
             model=model,
@@ -134,6 +215,7 @@ async def _stream_and_log(upstream_response: httpx.Response, model: str, metadat
             latency_ms=latency_ms,
             status=_status_for(status_code),
             error_detail=error_detail,
+            tool_calls=tool_calls,
         )
 
 
@@ -151,9 +233,78 @@ async def chat_completions(request: Request):
     model = parsed_body.get("model", "unknown")
     is_streaming = bool(parsed_body.get("stream"))
 
+    customer_id = metadata["customer_id"]
+    feature = metadata["feature"]
     start = time.perf_counter()
+
+    # Detection below only ever acts on *past* signal (prior duplicate bodies,
+    # prior tool calls from earlier responses) for this customer/feature — it
+    # never depends on this request's own not-yet-known outcome. Cheapest
+    # check first: duplicate detection is a pure in-memory hash lookup, loop
+    # detection is an in-memory window scan, budget enforcement needs a DB query.
+    if customer_id:
+        duplicate_detector: DuplicateDetector = request.app.state.duplicate_detector
+        body_hash = hash_request_body(customer_id=customer_id, model=model, messages=parsed_body.get("messages", []))
+        dup_decision = duplicate_detector.check_and_record(customer_id=customer_id, body_hash=body_hash)
+        if dup_decision.is_duplicate:
+            logger.warning(
+                "Duplicate/retry-storm request detected: customer_id=%s feature=%s count_in_window=%s",
+                customer_id,
+                feature,
+                dup_decision.count_in_window,
+            )
+            if settings.marginguard_duplicate_block_enabled:
+                latency_ms = int((time.perf_counter() - start) * 1000)
+                _persist_request(
+                    model=model,
+                    metadata=metadata,
+                    usage=None,
+                    latency_ms=latency_ms,
+                    status=RequestStatus.ERROR,
+                    error_detail=(
+                        f"MarginGuard: blocked as a likely duplicate/retry-storm request "
+                        f"({dup_decision.count_in_window} identical requests within "
+                        f"{settings.marginguard_duplicate_window_seconds}s)."
+                    ),
+                )
+                return Response(
+                    content=json.dumps(duplicate_blocked_error_body(dup_decision)),
+                    status_code=429,
+                    media_type="application/json",
+                )
+
+        loop_detector: LoopDetector = request.app.state.loop_detector
+        loop_decision = loop_detector.check(customer_id=customer_id, feature=feature)
+        if loop_decision.is_loop:
+            latency_ms = int((time.perf_counter() - start) * 1000)
+            log_loop_detection(
+                customer_id=customer_id,
+                feature=feature,
+                tool_name=loop_decision.tool_name,
+                repeat_count=loop_decision.repeat_count,
+                window_seconds=settings.marginguard_loop_window_seconds,
+                action_taken=LoopActionTaken.STOPPED,
+            )
+            loop_detector.reset(customer_id=customer_id, feature=feature)
+            _persist_request(
+                model=model,
+                metadata=metadata,
+                usage=None,
+                latency_ms=latency_ms,
+                status=RequestStatus.BLOCKED_LOOP,
+                error_detail=(
+                    f"Blocked: tool '{loop_decision.tool_name}' called with identical arguments "
+                    f"{loop_decision.repeat_count} times within {settings.marginguard_loop_window_seconds}s."
+                ),
+            )
+            return Response(
+                content=json.dumps(loop_blocked_error_body(loop_decision)),
+                status_code=429,
+                media_type="application/json",
+            )
+
     budget_enforcer: BudgetEnforcer = request.app.state.budget_enforcer
-    decision = budget_enforcer.check(customer_id=metadata["customer_id"], feature=metadata["feature"])
+    decision = budget_enforcer.check(customer_id=customer_id, feature=feature)
 
     if decision.alert:
         logger.warning(
@@ -212,7 +363,7 @@ async def chat_completions(request: Request):
 
     if is_streaming:
         return StreamingResponse(
-            _stream_and_log(upstream_response, model, metadata, start),
+            _stream_and_log(upstream_response, model, metadata, start, request.app.state.loop_detector),
             status_code=upstream_response.status_code,
             headers=_filter_headers(upstream_response.headers),
         )
@@ -223,13 +374,19 @@ async def chat_completions(request: Request):
 
     usage = None
     error_detail = None
+    tool_calls: list[ToolCallRecord] = []
     if 200 <= upstream_response.status_code < 300:
         try:
-            usage = json.loads(body).get("usage")
+            parsed_response = json.loads(body)
+            usage = parsed_response.get("usage")
+            tool_calls = _extract_tool_calls(parsed_response)
         except ValueError:
             usage = None
     else:
         error_detail = body.decode(errors="replace")[:2000]
+
+    if customer_id and tool_calls:
+        request.app.state.loop_detector.record(customer_id=customer_id, feature=feature, tool_calls=tool_calls)
 
     _persist_request(
         model=model,
@@ -238,6 +395,7 @@ async def chat_completions(request: Request):
         latency_ms=latency_ms,
         status=_status_for(upstream_response.status_code),
         error_detail=error_detail,
+        tool_calls=tool_calls,
     )
 
     return Response(

@@ -5,6 +5,7 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
+from marginguard.core.loop_detector import hash_arguments
 from marginguard.main import app
 from marginguard.storage.db import SessionLocal
 from marginguard.storage.models import ProxiedRequest
@@ -85,3 +86,48 @@ def test_streaming_request_that_already_sets_stream_options_is_left_alone():
 
     forwarded_body = json.loads(route.calls.last.request.content)
     assert forwarded_body["stream_options"] == {"include_usage": True}
+
+
+TOOL_CALL_SSE_BODY = (
+    b'data: {"id":"chatcmpl-2","object":"chat.completion.chunk","choices":'
+    b'[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1",'
+    b'"type":"function","function":{"name":"search_web","arguments":""}}]},"finish_reason":null}]}\n\n'
+    b'data: {"id":"chatcmpl-2","object":"chat.completion.chunk","choices":'
+    b'[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"query\\": "}}]},'
+    b'"finish_reason":null}]}\n\n'
+    b'data: {"id":"chatcmpl-2","object":"chat.completion.chunk","choices":'
+    b'[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"asyncio bug\\"}"}}]},'
+    b'"finish_reason":null}]}\n\n'
+    b'data: {"id":"chatcmpl-2","object":"chat.completion.chunk","choices":'
+    b'[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+    b'data: {"id":"chatcmpl-2","object":"chat.completion.chunk","choices":[],'
+    b'"usage":{"prompt_tokens":20,"completion_tokens":10,"total_tokens":30}}\n\n'
+    b"data: [DONE]\n\n"
+)
+
+
+@respx.mock
+def test_streaming_tool_calls_are_reassembled_from_fragments_and_stored():
+    respx.post("https://api.openai.com/v1/chat/completions").mock(
+        return_value=httpx.Response(200, content=TOOL_CALL_SSE_BODY, headers={"content-type": "text/event-stream"})
+    )
+
+    with TestClient(app) as client:
+        client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "search for the asyncio bug"}],
+                "stream": True,
+            },
+            headers={
+                "Authorization": "Bearer sk-test",
+                "X-MarginGuard-Customer-Id": "cust_stream_tools",
+                "X-MarginGuard-Feature": "research_agent",
+            },
+        )
+
+    row = _latest_row()
+    assert row.tool_calls == [
+        {"name": "search_web", "args_hash": hash_arguments({"query": "asyncio bug"})}
+    ]
