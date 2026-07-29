@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     openai_api_base: str = "https://api.openai.com"
     marginguard_telemetry_enabled: bool = False
     marginguard_hosted_api_key: str = ""
+    database_url: str = "sqlite:///./marginguard.db"
 
 
 settings = Settings()

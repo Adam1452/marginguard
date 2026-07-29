@@ -1,0 +1,49 @@
+{
+  "_meta": {
+    "description": "Per-model USD rates per 1,000 tokens. Prices change often — treat this file as needing periodic review, not a one-time fetch.",
+    "last_updated": "2026-07-29",
+    "sources": [
+      "https://platform.openai.com/docs/pricing (redirected to https://developers.openai.com/api/docs/pricing)",
+      "https://platform.claude.com/docs/en/about-claude/pricing"
+    ],
+    "known_caveats": [
+      "OpenAI gpt-5.6 variants (reported under codenames 'sol'/'terra'/'luna') were deliberately excluded: that naming pattern doesn't match OpenAI's established versioning convention and first surfaced in low-quality SEO pricing-aggregator sites before appearing in the official-looking fetch. Verify independently before adding.",
+      "Anthropic 'claude-sonnet-5' uses the introductory rate ($2/$10 per 1K... i.e. $0.002/$0.01 per 1K here) which is only valid through 2026-08-31; it rises to $3/$15 per 1M ($0.003/$0.015 per 1K) on 2026-09-01. This file will go stale on that date and must be updated.",
+      "Only Anthropic model IDs confirmed exact (claude-fable-5, claude-opus-5, claude-sonnet-5, claude-haiku-4-5-20251001) are included. Marketing names for other listed Claude versions (e.g. Opus 4.8/4.7/4.6/4.5, Sonnet 4.6/4.5) were not included because their exact API model-string IDs (which typically carry a date suffix) could not be confirmed."
+    ]
+  },
+  "openai": {
+    "gpt-5-pro": { "input_per_1k": 0.015, "output_per_1k": 0.12 },
+    "gpt-5": { "input_per_1k": 0.00125, "output_per_1k": 0.01 },
+    "gpt-5-mini": { "input_per_1k": 0.00025, "output_per_1k": 0.002 },
+    "gpt-5-nano": { "input_per_1k": 0.00005, "output_per_1k": 0.0004 },
+    "gpt-5.1": { "input_per_1k": 0.00125, "output_per_1k": 0.01 },
+    "gpt-5.2": { "input_per_1k": 0.00175, "output_per_1k": 0.014 },
+    "gpt-5.2-pro": { "input_per_1k": 0.021, "output_per_1k": 0.168 },
+    "gpt-5.4": { "input_per_1k": 0.0025, "output_per_1k": 0.015 },
+    "gpt-5.4-mini": { "input_per_1k": 0.00075, "output_per_1k": 0.0045 },
+    "gpt-5.4-nano": { "input_per_1k": 0.0002, "output_per_1k": 0.00125 },
+    "gpt-5.4-pro": { "input_per_1k": 0.03, "output_per_1k": 0.18 },
+    "gpt-5.5": { "input_per_1k": 0.005, "output_per_1k": 0.03 },
+    "gpt-5.5-pro": { "input_per_1k": 0.03, "output_per_1k": 0.18 },
+    "gpt-4.1": { "input_per_1k": 0.002, "output_per_1k": 0.008 },
+    "gpt-4.1-mini": { "input_per_1k": 0.0004, "output_per_1k": 0.0016 },
+    "gpt-4.1-nano": { "input_per_1k": 0.0001, "output_per_1k": 0.0004 },
+    "gpt-4o": { "input_per_1k": 0.0025, "output_per_1k": 0.01 },
+    "gpt-4o-mini": { "input_per_1k": 0.00015, "output_per_1k": 0.0006 },
+    "o1": { "input_per_1k": 0.015, "output_per_1k": 0.06 },
+    "o1-mini": { "input_per_1k": 0.0011, "output_per_1k": 0.0044 },
+    "o1-pro": { "input_per_1k": 0.15, "output_per_1k": 0.6 },
+    "o3": { "input_per_1k": 0.002, "output_per_1k": 0.008 },
+    "o3-mini": { "input_per_1k": 0.0011, "output_per_1k": 0.0044 },
+    "o3-pro": { "input_per_1k": 0.02, "output_per_1k": 0.08 },
+    "o4-mini": { "input_per_1k": 0.0011, "output_per_1k": 0.0044 },
+    "gpt-3.5-turbo": { "input_per_1k": 0.0005, "output_per_1k": 0.0015 }
+  },
+  "anthropic": {
+    "claude-fable-5": { "input_per_1k": 0.01, "output_per_1k": 0.05 },
+    "claude-opus-5": { "input_per_1k": 0.005, "output_per_1k": 0.025 },
+    "claude-sonnet-5": { "input_per_1k": 0.002, "output_per_1k": 0.01 },
+    "claude-haiku-4-5-20251001": { "input_per_1k": 0.001, "output_per_1k": 0.005 }
+  }
+}
