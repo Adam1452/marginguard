@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     marginguard_duplicate_block_enabled: bool = False
     marginguard_hosted_api_base: str = "https://api.marginguard.dev"
     marginguard_telemetry_interval_seconds: int = 30
+    marginguard_output_limits_file: str = "output_limits.yaml"
+    marginguard_routing_file: str = "routing.yaml"
 
 
 settings = Settings()

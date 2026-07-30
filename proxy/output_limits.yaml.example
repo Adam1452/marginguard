@@ -1,0 +1,20 @@
+# MarginGuard output token limiting.
+#
+# Copy this file to output_limits.yaml (or wherever
+# MARGINGUARD_OUTPUT_LIMITS_FILE points) and edit it — it's re-read
+# automatically whenever it changes, no restart needed.
+#
+# For each request, if the feature has a configured limit, max_tokens on
+# the forwarded request is capped to it (only lowered, never raised — a
+# caller who already asked for fewer tokens than the limit is left alone).
+# Whether the cap was actually applied is logged per-request
+# (output_limit_applied on the requests table).
+#
+# A feature with no entry here is never capped.
+
+output_limits:
+  - feature: chat_reply
+    max_output_tokens: 300
+
+  - feature: document_summary
+    max_output_tokens: 800

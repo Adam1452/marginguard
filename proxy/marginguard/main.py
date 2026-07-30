@@ -30,6 +30,8 @@ from marginguard.core.loop_detector import (
     log_loop_detection,
     loop_blocked_error_body,
 )
+from marginguard.core.model_router import ModelRouter
+from marginguard.core.output_limiter import OutputLimiter
 from marginguard.core.revenue_config import RevenueConfig
 from marginguard.internal import router as internal_router
 from marginguard.storage.db import SessionLocal, init_db
@@ -50,6 +52,8 @@ async def _lifespan(app: FastAPI):
     )
     app.state.duplicate_detector = DuplicateDetector(window_seconds=settings.marginguard_duplicate_window_seconds)
     app.state.revenue_config = RevenueConfig(settings.marginguard_customers_file)
+    app.state.output_limiter = OutputLimiter(settings.marginguard_output_limits_file)
+    app.state.model_router = ModelRouter(settings.marginguard_routing_file)
 
     app.state.telemetry_task = None
     if settings.marginguard_telemetry_enabled:
@@ -117,6 +121,8 @@ def _persist_request(
     status: RequestStatus,
     error_detail: str | None,
     tool_calls: list[ToolCallRecord] | None = None,
+    requested_model: str | None = None,
+    output_limit_applied: bool = False,
 ) -> None:
     # Never let a logging failure take down the proxied request: this runs
     # after the response has already been sent (or is being sent) to the caller.
@@ -136,10 +142,12 @@ def _persist_request(
                     plan=metadata["plan"],
                     provider=Provider.OPENAI,
                     model=model,
+                    requested_model=requested_model,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
                     cost_usd=cost_usd,
                     latency_ms=latency_ms,
+                    output_limit_applied=output_limit_applied,
                     tool_calls=tool_calls_json,
                     status=status,
                     error_detail=error_detail,
@@ -223,6 +231,8 @@ async def _stream_and_log(
     metadata: dict,
     start: float,
     loop_detector: LoopDetector,
+    requested_model: str | None = None,
+    output_limit_applied: bool = False,
 ):
     buffer = b""
     try:
@@ -246,6 +256,8 @@ async def _stream_and_log(
             status=_status_for(status_code),
             error_detail=error_detail,
             tool_calls=tool_calls,
+            requested_model=requested_model,
+            output_limit_applied=output_limit_applied,
         )
 
 
@@ -372,6 +384,30 @@ async def chat_completions(request: Request):
             parsed_body["max_tokens"] = REDUCED_MAX_TOKENS
             body_modified = True
 
+    # Model routing: swap the model for this feature, if a rule is configured.
+    # Independent of budget status — applies to every request for the feature.
+    requested_model = None
+    model_router: ModelRouter = request.app.state.model_router
+    routed_model = model_router.route_for(feature)
+    if routed_model is not None and routed_model != model:
+        requested_model = model
+        model = routed_model
+        parsed_body["model"] = routed_model
+        body_modified = True
+
+    # Output token limiting: a founder-configured per-feature ceiling on
+    # max_tokens, independent of (and stacked with) any budget-driven
+    # REDUCE_OUTPUT cap above — whichever is more restrictive wins.
+    output_limit_applied = False
+    output_limiter: OutputLimiter = request.app.state.output_limiter
+    configured_output_limit = output_limiter.limit_for(feature)
+    if configured_output_limit is not None:
+        current_max = parsed_body.get("max_tokens")
+        if current_max is None or current_max > configured_output_limit:
+            parsed_body["max_tokens"] = configured_output_limit
+            body_modified = True
+            output_limit_applied = True
+
     if is_streaming and not parsed_body.get("stream_options", {}).get("include_usage"):
         # This is the only way to get real usage numbers out of a streaming
         # response — the client still sees its normal stream of chunks, plus
@@ -393,7 +429,15 @@ async def chat_completions(request: Request):
 
     if is_streaming:
         return StreamingResponse(
-            _stream_and_log(upstream_response, model, metadata, start, request.app.state.loop_detector),
+            _stream_and_log(
+                upstream_response,
+                model,
+                metadata,
+                start,
+                request.app.state.loop_detector,
+                requested_model=requested_model,
+                output_limit_applied=output_limit_applied,
+            ),
             status_code=upstream_response.status_code,
             headers=_filter_headers(upstream_response.headers),
         )
@@ -426,6 +470,8 @@ async def chat_completions(request: Request):
         status=_status_for(upstream_response.status_code),
         error_detail=error_detail,
         tool_calls=tool_calls,
+        requested_model=requested_model,
+        output_limit_applied=output_limit_applied,
     )
 
     return Response(

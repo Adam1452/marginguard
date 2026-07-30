@@ -6,6 +6,8 @@ __pycache__/
 .env
 budgets.yaml
 customers.yaml
+output_limits.yaml
+routing.yaml
 *.db
 *.sqlite3
 .DS_Store

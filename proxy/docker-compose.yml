@@ -11,3 +11,7 @@ services:
       # Create customers.yaml (see customers.yaml.example) before uncommenting,
       # or Docker will create an empty directory at this path instead.
       # - ./customers.yaml:/app/customers.yaml
+      # Optional — same caveat: create the file first, see the matching
+      # .example templates.
+      # - ./output_limits.yaml:/app/output_limits.yaml
+      # - ./routing.yaml:/app/routing.yaml

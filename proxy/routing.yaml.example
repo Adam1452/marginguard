@@ -1,0 +1,21 @@
+# MarginGuard model routing.
+#
+# Copy this file to routing.yaml (or wherever MARGINGUARD_ROUTING_FILE
+# points) and edit it — it's re-read automatically whenever it changes, no
+# restart needed.
+#
+# For each request, if the feature has a configured rule, the model field
+# is swapped to the configured model before forwarding — regardless of what
+# the caller asked for. The original requested model is logged alongside
+# the actual one used (requested_model on the requests table; null means no
+# routing rule applied, i.e. the caller's own model was used unchanged).
+#
+# A feature with no entry here is forwarded with whatever model the caller
+# requested.
+
+routing:
+  - feature: chat_reply
+    model: gpt-4o-mini
+
+  - feature: document_summary
+    model: gpt-4o-mini

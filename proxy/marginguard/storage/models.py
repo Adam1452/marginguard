@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, Enum, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -67,10 +67,16 @@ class ProxiedRequest(Base):
     plan: Mapped[str | None] = mapped_column(String, nullable=True)
     provider: Mapped[Provider] = mapped_column(Enum(Provider))
     model: Mapped[str] = mapped_column(String)
+    # Set only when core/model_router.py swapped the model before forwarding
+    # — the model the caller actually asked for. Null means no routing rule
+    # applied, i.e. `model` above already reflects what the caller requested.
+    requested_model: Mapped[str | None] = mapped_column(String, nullable=True)
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(24, 12))
     latency_ms: Mapped[int] = mapped_column(Integer)
+    # True when core/output_limiter.py capped max_tokens on the forwarded request.
+    output_limit_applied: Mapped[bool] = mapped_column(Boolean, default=False)
     tool_calls: Mapped[list | None] = mapped_column(JSON, nullable=True)
     status: Mapped[RequestStatus] = mapped_column(Enum(RequestStatus))
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)

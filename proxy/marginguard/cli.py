@@ -15,9 +15,11 @@ MARGINGUARD_HOSTED_API_KEY=
 MARGINGUARD_HOSTED_API_BASE=https://api.marginguard.dev
 MARGINGUARD_TELEMETRY_INTERVAL_SECONDS=30
 
-# Founder-editable config files (both hot-reloaded, no restart needed).
+# Founder-editable config files (all hot-reloaded, no restart needed).
 MARGINGUARD_BUDGETS_FILE=budgets.yaml
 MARGINGUARD_CUSTOMERS_FILE=customers.yaml
+MARGINGUARD_OUTPUT_LIMITS_FILE=output_limits.yaml
+MARGINGUARD_ROUTING_FILE=routing.yaml
 
 # Agent loop detection: same tool + same arguments this many times in the
 # window below gets the next request blocked.
@@ -69,7 +71,9 @@ def cmd_init(_args: argparse.Namespace) -> int:
         "  1. Review budgets.yaml and set real spend limits.\n"
         "  2. (Optional) create customers.yaml with per-customer revenue for margin % —\n"
         "     see customers.yaml.example in the repo.\n"
-        "  3. docker compose up   (or: uvicorn marginguard.main:app)\n"
+        "  3. (Optional) create output_limits.yaml and/or routing.yaml — see the\n"
+        "     matching .example files in the repo.\n"
+        "  4. docker compose up   (or: uvicorn marginguard.main:app)\n"
     )
     return 0
 

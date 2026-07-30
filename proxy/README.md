@@ -12,6 +12,12 @@ instead of `api.openai.com`, and it gives you:
   burns more money.
 - **Duplicate/retry-storm detection** — flags (and optionally blocks) bursts
   of identical requests from the same customer.
+- **Output token limiting** — cap `max_tokens` per feature in
+  `output_limits.yaml`; whether the cap was applied is logged per-request.
+- **Model routing** — force a specific model per feature in `routing.yaml`
+  (e.g. route `document_summary` to a cheaper model regardless of what the
+  caller asked for); the original requested model is logged alongside the
+  actual one used.
 - **A local dashboard** — `/internal/margins`, `/internal/loops`,
   `/internal/health`, and a read-only HTML page at `/internal/dashboard`.
 
@@ -78,6 +84,8 @@ All settings are environment variables (see `.env.example`), loaded from a
 | `DATABASE_URL` | `sqlite:///./marginguard.db` | Local storage |
 | `MARGINGUARD_BUDGETS_FILE` | `budgets.yaml` | Spend limits (hot-reloaded) |
 | `MARGINGUARD_CUSTOMERS_FILE` | `customers.yaml` | Optional per-customer revenue, for margin % |
+| `MARGINGUARD_OUTPUT_LIMITS_FILE` | `output_limits.yaml` | Optional per-feature max_tokens cap |
+| `MARGINGUARD_ROUTING_FILE` | `routing.yaml` | Optional per-feature model override |
 | `MARGINGUARD_LOOP_THRESHOLD` | `4` | Same tool + same args this many times → block |
 | `MARGINGUARD_LOOP_WINDOW_SECONDS` | `300` | Loop detection window |
 | `MARGINGUARD_DUPLICATE_WINDOW_SECONDS` | `60` | Duplicate detection window |
@@ -87,9 +95,9 @@ All settings are environment variables (see `.env.example`), loaded from a
 | `MARGINGUARD_HOSTED_API_BASE` | `https://api.marginguard.dev` | Hosted dashboard ingestion endpoint |
 | `MARGINGUARD_TELEMETRY_INTERVAL_SECONDS` | `30` | How often queued events are sent |
 
-`budgets.yaml` and `customers.yaml` are both re-read automatically whenever
-they change on disk — no restart needed. See `budgets.yaml.example` and
-`customers.yaml.example` for the full format.
+`budgets.yaml`, `customers.yaml`, `output_limits.yaml`, and `routing.yaml`
+are all re-read automatically whenever they change on disk — no restart
+needed. See the matching `*.yaml.example` files for the full format of each.
 
 ## Telemetry
 
