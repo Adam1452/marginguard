@@ -1,0 +1,15 @@
+# Optional: per-customer monthly revenue, used only to compute margin % on
+# /internal/margins and /internal/dashboard. Copy this file to customers.yaml
+# (or wherever MARGINGUARD_CUSTOMERS_FILE points) and edit it — it's
+# re-read automatically whenever it changes, no restart needed.
+#
+# If a customer_id has no entry here, their margins row just shows cost and
+# request count with no revenue/margin columns — this file is entirely
+# optional.
+
+customers:
+  - customer_id: cust_alpha
+    monthly_revenue_usd: 199.00
+
+  - customer_id: cust_beta
+    monthly_revenue_usd: 49.00

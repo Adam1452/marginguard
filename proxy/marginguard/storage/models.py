@@ -110,3 +110,20 @@ class LoopDetection(Base):
     cost_before_stop: Mapped[Decimal] = mapped_column(Numeric(24, 12))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     action_taken: Mapped[LoopActionTaken] = mapped_column(Enum(LoopActionTaken))
+
+
+class TelemetryQueue(Base):
+    """Local buffer for failed uploads to the hosted dashboard. Matches §3.1.
+
+    Nothing writes to this table yet — the telemetry sender lands in Phase 5 —
+    but /internal/health reports its count now so the endpoint's contract is
+    already correct once that sender exists.
+    """
+
+    __tablename__ = "telemetry_queue"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    payload: Mapped[dict] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

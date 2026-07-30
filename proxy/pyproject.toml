@@ -25,5 +25,8 @@ dev = [
     "respx>=0.21",
 ]
 
+[project.scripts]
+marginguard = "marginguard.cli:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["marginguard"]

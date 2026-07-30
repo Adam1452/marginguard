@@ -7,3 +7,7 @@ services:
       - .env
     volumes:
       - ./budgets.yaml:/app/budgets.yaml
+      # Optional — only needed if you want margin % on /internal/margins.
+      # Create customers.yaml (see customers.yaml.example) before uncommenting,
+      # or Docker will create an empty directory at this path instead.
+      # - ./customers.yaml:/app/customers.yaml

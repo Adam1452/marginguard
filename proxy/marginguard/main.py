@@ -28,6 +28,8 @@ from marginguard.core.loop_detector import (
     log_loop_detection,
     loop_blocked_error_body,
 )
+from marginguard.core.revenue_config import RevenueConfig
+from marginguard.internal import router as internal_router
 from marginguard.storage.db import SessionLocal, init_db
 from marginguard.storage.models import LoopActionTaken, ProxiedRequest, Provider, RequestStatus
 
@@ -44,11 +46,13 @@ async def _lifespan(app: FastAPI):
         window_seconds=settings.marginguard_loop_window_seconds,
     )
     app.state.duplicate_detector = DuplicateDetector(window_seconds=settings.marginguard_duplicate_window_seconds)
+    app.state.revenue_config = RevenueConfig(settings.marginguard_customers_file)
     yield
     await app.state.http_client.aclose()
 
 
 app = FastAPI(title="MarginGuard Proxy", lifespan=_lifespan)
+app.include_router(internal_router)
 
 # Headers that must never be forwarded as-is: hop-by-hop headers that only
 # make sense for the original connection, plus our own metadata headers,

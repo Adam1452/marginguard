@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     marginguard_hosted_api_key: str = ""
     database_url: str = "sqlite:///./marginguard.db"
     marginguard_budgets_file: str = "budgets.yaml"
+    marginguard_customers_file: str = "customers.yaml"
     marginguard_loop_threshold: int = 4
     marginguard_loop_window_seconds: int = 300
     marginguard_duplicate_window_seconds: int = 60

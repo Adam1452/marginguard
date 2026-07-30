@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .env
 budgets.yaml
+customers.yaml
 *.db
 *.sqlite3
 .DS_Store
