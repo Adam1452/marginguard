@@ -82,11 +82,22 @@ All settings are environment variables (see `.env.example`), loaded from a
 | `MARGINGUARD_LOOP_WINDOW_SECONDS` | `300` | Loop detection window |
 | `MARGINGUARD_DUPLICATE_WINDOW_SECONDS` | `60` | Duplicate detection window |
 | `MARGINGUARD_DUPLICATE_BLOCK_ENABLED` | `false` | Duplicates are always logged; block only if set |
-| `MARGINGUARD_TELEMETRY_ENABLED` | `false` | Opt-in telemetry to the hosted dashboard (Phase 5) |
+| `MARGINGUARD_TELEMETRY_ENABLED` | `false` | Opt-in sync to the hosted dashboard — see below |
+| `MARGINGUARD_HOSTED_API_KEY` | (empty) | Required if telemetry is enabled |
+| `MARGINGUARD_HOSTED_API_BASE` | `https://api.marginguard.dev` | Hosted dashboard ingestion endpoint |
+| `MARGINGUARD_TELEMETRY_INTERVAL_SECONDS` | `30` | How often queued events are sent |
 
 `budgets.yaml` and `customers.yaml` are both re-read automatically whenever
 they change on disk — no restart needed. See `budgets.yaml.example` and
 `customers.yaml.example` for the full format.
+
+## Telemetry
+
+Off by default, and nothing leaves your machine unless you explicitly set
+`MARGINGUARD_TELEMETRY_ENABLED=true` and a hosted API key. When it's on, only
+a fixed set of numbers is sent — never prompts, responses, or tool-call
+arguments. See [`../docs/telemetry-and-privacy.md`](../docs/telemetry-and-privacy.md)
+for exactly what is and isn't sent, with links to the actual enforcing code.
 
 ## Local API
 

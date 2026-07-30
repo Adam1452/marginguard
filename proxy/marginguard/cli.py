@@ -12,6 +12,8 @@ OPENAI_API_BASE=https://api.openai.com
 # Hosted dashboard telemetry — off by default. See docs/telemetry-and-privacy.md.
 MARGINGUARD_TELEMETRY_ENABLED=false
 MARGINGUARD_HOSTED_API_KEY=
+MARGINGUARD_HOSTED_API_BASE=https://api.marginguard.dev
+MARGINGUARD_TELEMETRY_INTERVAL_SECONDS=30
 
 # Founder-editable config files (both hot-reloaded, no restart needed).
 MARGINGUARD_BUDGETS_FILE=budgets.yaml

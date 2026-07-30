@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -32,6 +34,7 @@ from marginguard.core.revenue_config import RevenueConfig
 from marginguard.internal import router as internal_router
 from marginguard.storage.db import SessionLocal, init_db
 from marginguard.storage.models import LoopActionTaken, ProxiedRequest, Provider, RequestStatus
+from marginguard.telemetry.sender import telemetry_loop
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +50,30 @@ async def _lifespan(app: FastAPI):
     )
     app.state.duplicate_detector = DuplicateDetector(window_seconds=settings.marginguard_duplicate_window_seconds)
     app.state.revenue_config = RevenueConfig(settings.marginguard_customers_file)
+
+    app.state.telemetry_task = None
+    if settings.marginguard_telemetry_enabled:
+        if not settings.marginguard_hosted_api_key:
+            logger.warning(
+                "MARGINGUARD_TELEMETRY_ENABLED is true but MARGINGUARD_HOSTED_API_KEY is empty; "
+                "telemetry will not be sent. Sign up for the hosted dashboard to get a key."
+            )
+        else:
+            app.state.telemetry_task = asyncio.create_task(
+                telemetry_loop(
+                    app.state.http_client,
+                    settings.marginguard_hosted_api_base,
+                    settings.marginguard_hosted_api_key,
+                    settings.marginguard_telemetry_interval_seconds,
+                )
+            )
+
     yield
+
+    if app.state.telemetry_task is not None:
+        app.state.telemetry_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await app.state.telemetry_task
     await app.state.http_client.aclose()
 
 

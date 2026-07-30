@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     marginguard_loop_window_seconds: int = 300
     marginguard_duplicate_window_seconds: int = 60
     marginguard_duplicate_block_enabled: bool = False
+    marginguard_hosted_api_base: str = "https://api.marginguard.dev"
+    marginguard_telemetry_interval_seconds: int = 30
 
 
 settings = Settings()

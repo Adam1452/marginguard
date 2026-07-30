@@ -75,6 +75,10 @@ class ProxiedRequest(Base):
     status: Mapped[RequestStatus] = mapped_column(Enum(RequestStatus))
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Local bookkeeping only, not part of §3.1 — set once this row's event has
+    # been handed off to the telemetry sender (sent or queued for retry), so
+    # the sender knows what's new. Never itself sent anywhere.
+    telemetry_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Budget(Base):
